@@ -1,0 +1,14 @@
+import mongoose from 'mongoose';
+const {Schema}=mongoose;
+const ref=(name,required=false)=>({type:Schema.Types.ObjectId,ref:name,required});
+const str=(required=false)=>({type:String,trim:true,required,maxlength:500});
+const model=(name,fields,indexes=[])=>{const s=new Schema(fields,{timestamps:true,strict:'throw'}); for(const [keys,opts] of indexes)s.index(keys,opts);return mongoose.model(name,s)};
+export const User=model('User',{name:str(true),email:{...str(true),lowercase:true,unique:true},password:{type:String,required:true,select:false},role:{type:String,enum:['Admin','Sales Manager','Sales Representative','Marketing Manager'],default:'Sales Representative'},tokenVersion:{type:Number,default:0}});
+export const Company=model('Company',{name:str(true),website:str(),industry:str(),location:str(),employeeCount:{type:Number,min:0},annualRevenue:{type:Number,min:0},size:str(),status:{type:String,default:'Active'},intentScore:{type:Number,min:0,max:100,default:0},assignedTo:ref('User')});
+export const Contact=model('Contact',{firstName:str(true),lastName:str(true),email:str(),phone:str(),designation:str(),companyId:ref('Company',true)});
+export const Lead=model('Lead',{name:str(true),companyId:ref('Company',true),contactId:ref('Contact'),assignedTo:ref('User',true),status:{type:String,enum:['New','Contacted','Qualified','Proposal','Negotiation','Converted','Lost'],default:'New'},notes:str(),value:{type:Number,min:0,default:0}});
+export const Activity=model('Activity',{eventId:{...str(true),unique:true},companyId:ref('Company',true),visitorId:str(true),sessionId:str(true),eventType:str(true),page:str()});
+export const Campaign=model('Campaign',{name:str(true),description:str(),industry:str(),location:str(),minimumIntent:{type:Number,min:0,max:100,default:0},startDate:{type:Date,required:true},endDate:{type:Date,required:true},status:{type:String,enum:['Draft','Active','Completed'],default:'Draft'},createdBy:ref('User',true)});
+export const CampaignAccount=model('CampaignAccount',{campaignId:ref('Campaign',true),companyId:ref('Company',true)},[[{campaignId:1,companyId:1},{unique:true}]]);
+export const Task=model('Task',{title:str(true),assignedTo:ref('User',true),companyId:ref('Company'),leadId:ref('Lead'),dueDate:{type:Date,required:true},status:{type:String,enum:['Pending','In Progress','Completed'],default:'Pending'}});
+export const Notification=model('Notification',{recipientId:ref('User',true),message:str(true),read:{type:Boolean,default:false}});
