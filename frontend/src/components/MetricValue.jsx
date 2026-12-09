@@ -1,0 +1,3 @@
+import React,{useEffect,useState} from 'react';
+// Original lightweight counter, inspired by React Bits Count Up; no third-party source copied.
+export default function MetricValue({value,format}){const [n,N]=useState(value);useEffect(()=>{if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){N(value);return}let frame;const start=performance.now();const tick=now=>{const p=Math.min(1,(now-start)/450);N(value*(1-Math.pow(1-p,3)));if(p<1)frame=requestAnimationFrame(tick)};frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame)},[value]);return <span aria-label={format(value)}><span aria-hidden="true">{format(n)}</span></span>}
