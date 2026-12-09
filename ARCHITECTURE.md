@@ -461,3 +461,496 @@ Before feature implementation is considered ready:
 - Add tests for the end-to-end workflow.
 
 **Conclusion:** For the scope in the brief, MarketPulse is a modular MERN application: React presentation layer, Express REST API organized around domain services, MongoDB persistence, and Socket.IO notification delivery. Its core loop is account management → contacts/leads → engagement capture → intent scoring → campaign targeting/follow-up → analytics.
+
+
+---
+
+## 16. High-level architecture diagram
+
+The diagrams below describe the **proposed target architecture** from the project brief. They do not represent deployed infrastructure or verified source-code modules.
+
+### 16.1 System context — who interacts with MarketPulse?
+
+```mermaid
+flowchart LR
+    Admin[Admin]
+    SalesManager[Sales Manager]
+    SalesRep[Sales Representative]
+    MarketingManager[Marketing Manager]
+    Visitor[Demonstration-site visitor]
+
+    subgraph MarketPulse[MarketPulse platform]
+        Workspace[React workspace]
+        API[Node.js and Express REST API]
+        Domain[Business services]
+        DB[(MongoDB)]
+        Realtime[Socket.IO notifications]
+    end
+
+    DemoSite[Fictional ERP demonstration website]
+
+    Admin --> Workspace
+    SalesManager --> Workspace
+    SalesRep --> Workspace
+    MarketingManager --> Workspace
+
+    Workspace -->|HTTPS JSON requests| API
+    API --> Domain
+    Domain <--> DB
+    Domain -->|Persist notification, then publish event| Realtime
+    Realtime -->|Authorized live event| Workspace
+
+    Visitor --> DemoSite
+    DemoSite -->|Activity and enquiry events| API
+    API -->|Validated event| Domain
+```
+
+**Boundary interpretation**
+- Internal users operate the React workspace.
+- Visitors interact with the separate fictional ERP demonstration website.
+- The demonstration site submits activity/enquiry events to the backend; it is not the internal workspace.
+- The Express API is the business-rule and authorization boundary.
+- MongoDB stores application records and notification history.
+- Socket.IO provides live notification delivery. The client can retrieve persisted notification history through REST after reconnecting.
+
+### 16.2 Container view — runtime responsibilities and communication
+
+```mermaid
+flowchart TB
+    subgraph Clients[Client layer]
+        Browser[Browser: React application]
+        DemoBrowser[Browser: ERP demo website]
+    end
+
+    subgraph Application[Application layer]
+        React[React UI<br/>React Router, reusable components]
+        Demo[Demo website<br/>tracked pages and visitor actions]
+        REST[Express REST API<br/>routes and controllers]
+        Auth[Authentication and authorization middleware<br/>JWT, role and record scope]
+        Services[Domain services<br/>accounts, leads, activities, scoring,<br/>campaigns, tasks, analytics]
+        Socket[Socket.IO server]
+    end
+
+    subgraph Data[Persistence layer]
+        Mongo[(MongoDB<br/>Users, Companies, Contacts, Leads,<br/>Activities, Campaigns, CampaignAccounts,<br/>Tasks, Notifications)]
+    end
+
+    Browser --> React
+    DemoBrowser --> Demo
+    React -->|JSON over HTTPS| REST
+    Demo -->|Activity/enquiry JSON| REST
+    REST --> Auth
+    Auth --> Services
+    Services <--> Mongo
+    Services -->|Persist notification before emit| Socket
+    Socket -->|Live event| React
+    React -->|REST history after reconnect| REST
+```
+
+**Communication contracts**
+- React ↔ Express: JSON REST API over HTTPS in deployment.
+- Demo website → Express: activity/enquiry submission. The visitor/company association must use the simulated identity or demonstration form allowed by the brief.
+- Express services ↔ MongoDB: Mongoose models and queries/aggregations.
+- Express Socket.IO → React: authorized real-time notification events.
+- React → Express: notification-history retrieval after reconnect.
+
+The brief specifies REST APIs, JWT, bcrypt, Mongoose, MongoDB, and Socket.IO. It does not specify a hosting provider, separate deployment products, API gateway, queue, or microservice topology.
+
+### 16.3 Backend component view — request processing in depth
+
+```mermaid
+flowchart TD
+    Request[Incoming HTTP request]
+    Router[Express route]
+    PublicCheck{Public demo event<br/>or protected workspace API?}
+    JWT[JWT authentication middleware]
+    RBAC[Role and record-scope authorization]
+    Validate[Request validation<br/>payload, query, ObjectId]
+    Controller[Controller]
+    Service[Domain service]
+    Model[Mongoose model / repository access]
+    Mongo[(MongoDB)]
+    Error[Central error handler]
+    Response[JSON response]
+
+    Request --> Router
+    Router --> PublicCheck
+    PublicCheck -->|Protected workspace API| JWT
+    JWT --> RBAC
+    RBAC --> Validate
+    PublicCheck -->|Public event endpoint| Validate
+    Validate --> Controller
+    Controller --> Service
+    Service --> Model
+    Model <--> Mongo
+    Service --> Response
+    Router -. invalid or failed request .-> Error
+    JWT -. 401 .-> Error
+    RBAC -. 403 .-> Error
+    Validate -. 400/422 .-> Error
+    Service -. unexpected failure .-> Error
+    Error --> Response
+```
+
+**Processing rules**
+1. Route definitions map HTTP methods and paths to middleware and controllers; business rules do not live in route declarations.
+2. Protected workspace APIs authenticate the caller and authorize both role and record scope.
+3. The demo activity endpoint uses its own public-ingestion validation boundary; it must not grant access to internal management operations.
+4. Controllers translate HTTP input/output and delegate business logic to domain services.
+5. Services enforce workflows and use Mongoose models for persistence.
+6. Central error handling converts expected validation/authentication failures and unexpected errors into controlled responses.
+
+### 16.4 Domain component view — how modules collaborate
+
+```mermaid
+flowchart LR
+    subgraph Identity[Identity and access]
+        Auth[Auth service]
+        Users[User management]
+        Policy[Role and record-scope checks]
+    end
+
+    subgraph CRM[Account and sales domain]
+        Companies[Company service]
+        Contacts[Contact service]
+        Leads[Lead service]
+        Tasks[Task service]
+    end
+
+    subgraph Engagement[Engagement intelligence]
+        Ingest[Activity ingestion]
+        Dedupe[Duplicate-event check]
+        Score[Intent scoring]
+        Timeline[Company activity timeline]
+    end
+
+    subgraph Marketing[Marketing domain]
+        Campaign[Campaign service]
+        Membership[CampaignAccounts associations]
+    end
+
+    subgraph Insights[Insights and communication]
+        Analytics[Analytics service]
+        Notify[Notification service]
+        Socket[Socket.IO delivery]
+    end
+
+    DB[(MongoDB collections)]
+
+    Auth --> Users
+    Policy --> Companies
+    Policy --> Leads
+    Companies --> Contacts
+    Companies --> Leads
+    Leads --> Tasks
+
+    Ingest --> Dedupe
+    Dedupe -->|Accepted event| Score
+    Ingest --> Timeline
+    Score --> Companies
+
+    Campaign --> Membership
+    Membership --> Companies
+
+    Companies --> Analytics
+    Contacts --> Analytics
+    Leads --> Analytics
+    Campaign --> Analytics
+    Tasks --> Notify
+    Leads --> Notify
+    Score --> Notify
+    Campaign --> Notify
+    Notify --> DB
+    Notify --> Socket
+
+    Users --- DB
+    Companies --- DB
+    Contacts --- DB
+    Leads --- DB
+    Tasks --- DB
+    Ingest --- DB
+    Campaign --- DB
+    Membership --- DB
+    Analytics --- DB
+```
+
+This is a logical responsibility map, not a claim that each box must become a separately deployed service. The intended implementation is a modular Express backend.
+
+### 16.5 Activity ingestion and intent-scoring sequence
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant V as Visitor
+    participant W as ERP demo website
+    participant R as Express activity route
+    participant S as Activity service
+    participant D as Duplicate-event check
+    participant M as MongoDB
+    participant I as Intent scoring service
+    participant N as Notification service
+    participant C as React workspace
+
+    V->>W: Open page / download brochure / submit enquiry
+    W->>R: POST activity event
+    R->>S: Validate identity, event type and payload
+    S->>D: Check whether event was already processed
+    alt Duplicate event
+        D-->>S: Already processed
+        S-->>W: Return duplicate-safe result
+    else New event
+        D-->>S: Not previously processed
+        S->>M: Persist activity
+        S->>I: Recalculate company intent
+        I->>M: Read accepted activity history
+        I->>I: Apply configured weights and cap score at 100
+        I->>M: Persist company score
+        opt Company becomes high intent
+            I->>N: Trigger high-intent notification
+            N->>M: Persist notification
+            N-->>C: Publish authorized Socket.IO event
+        end
+        S-->>W: Acknowledge recorded activity
+    end
+```
+
+**Scoring values defined in the brief**
+
+| Event | Points |
+|---|---:|
+| Homepage Visit | +5 |
+| Product Page Visit | +10 |
+| Pricing Page Visit | +20 |
+| Brochure Download | +15 |
+| Contact Form Submission | +30 |
+| Repeated Website Visits | +10 |
+
+Score bands: 0–39 Low Intent; 40–69 Medium Intent; 70–100 High Intent. The final score is capped at 100. The brief does not define the repeat-visit threshold/window, score decay, or scoring horizon. Those remain explicit design decisions; this diagram does not invent them.
+
+### 16.6 Authentication and protected API sequence
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant UI as React workspace
+    participant API as Express auth route
+    participant Auth as Authentication service
+    participant DB as MongoDB
+    participant Guard as JWT and authorization middleware
+    participant Domain as Protected domain service
+
+    User->>UI: Submit login credentials
+    UI->>API: POST /api/auth/login
+    API->>Auth: Validate credentials
+    Auth->>DB: Find user
+    DB-->>Auth: User record and password hash
+    Auth->>Auth: Compare password with bcrypt
+    alt Credentials valid
+        Auth-->>API: Issue JWT (policy to be finalized)
+        API-->>UI: Authentication response
+        UI->>API: Request protected resource with token
+        API->>Guard: Verify JWT
+        Guard->>Guard: Check role and record scope
+        alt Authorized
+            Guard->>Domain: Continue request
+            Domain-->>UI: Permitted resource response
+        else Not authorized
+            Guard-->>UI: 403 Forbidden
+        end
+    else Credentials invalid
+        Auth-->>UI: Authentication error
+    end
+```
+
+The brief requires JWT authentication and bcrypt password hashing. Token storage, expiry, refresh, and revocation are not specified and must be selected before implementation.
+
+### 16.7 Campaign targeting and analytics sequence
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor MM as Marketing Manager
+    participant UI as React workspace
+    participant API as Express API
+    participant Campaign as Campaign service
+    participant DB as MongoDB
+    participant Analytics as Analytics service
+
+    MM->>UI: Enter industry, location, minimum intent, dates
+    UI->>API: Create campaign / request matching companies
+    API->>Campaign: Validate criteria and permissions
+    Campaign->>DB: Query matching Companies
+    DB-->>Campaign: Candidate companies
+    Campaign-->>UI: Candidate audience
+    MM->>UI: Select target companies
+    UI->>API: Save campaign-company selections
+    API->>Campaign: Persist CampaignAccounts
+    Campaign->>DB: Save associations
+    MM->>UI: Open campaign performance
+    UI->>API: Request campaign analytics
+    API->>Analytics: Aggregate targeted companies, contacts,<br/>enquiries, converted leads and conversion rate
+    Analytics->>DB: Read campaign, lead and activity data
+    DB-->>Analytics: Persisted records
+    Analytics-->>UI: Metrics and chart series
+```
+
+Campaign audience snapshot/dynamic behaviour and conversion attribution are not defined by the brief. They must be decided before campaign analytics are treated as authoritative.
+
+### 16.8 Analytics read path
+
+```mermaid
+flowchart LR
+    UI[React dashboard]
+    API[GET /api/analytics/dashboard]
+    Auth[JWT + role-scope checks]
+    Controller[Analytics controller]
+    Service[Analytics service]
+    Agg[MongoDB aggregation pipelines]
+    DB[(Companies / Contacts / Leads / Campaigns / Activities / Tasks)]
+    DTO[Dashboard metrics and chart series]
+
+    UI --> API --> Auth --> Controller --> Service --> Agg
+    Agg <--> DB
+    Agg --> DTO --> UI
+```
+
+The dashboard must use persisted database records and backend aggregation, not hardcoded frontend values. The brief requires totals, high-intent accounts, active campaigns, converted leads, conversion rate, revenue pipeline, and the specified charts. Metric formulas and missing source fields must be agreed before implementation.
+
+### 16.9 Persistence map — collections and principal relationships
+
+```mermaid
+erDiagram
+    USERS ||--o{ LEADS : assigned_to
+    USERS ||--o{ TASKS : assigned_to
+    USERS ||--o{ CAMPAIGNS : created_by
+    USERS ||--o{ NOTIFICATIONS : receives
+
+    COMPANIES ||--o{ CONTACTS : has
+    COMPANIES ||--o{ LEADS : associated_with
+    COMPANIES ||--o{ ACTIVITIES : generates
+    COMPANIES ||--o{ CAMPAIGN_ACCOUNTS : selected_for
+    CAMPAIGNS ||--o{ CAMPAIGN_ACCOUNTS : contains
+    CONTACTS ||--o{ LEADS : associated_with
+    LEADS ||--o{ TASKS : follow_up
+
+    USERS {
+        ObjectId _id
+        string role
+        string email
+    }
+    COMPANIES {
+        ObjectId _id
+        string name
+        string industry
+        number intentScore
+        string status
+    }
+    CONTACTS {
+        ObjectId _id
+        ObjectId companyId
+        string email
+        string designation
+    }
+    LEADS {
+        ObjectId _id
+        ObjectId companyId
+        ObjectId contactId
+        ObjectId assignedTo
+        string status
+    }
+    ACTIVITIES {
+        ObjectId _id
+        ObjectId companyId
+        string visitorId
+        string eventType
+        datetime timestamp
+        string sessionId
+    }
+    CAMPAIGNS {
+        ObjectId _id
+        ObjectId createdBy
+        string status
+        date startDate
+        date endDate
+    }
+    CAMPAIGN_ACCOUNTS {
+        ObjectId _id
+        ObjectId campaignId
+        ObjectId companyId
+    }
+    TASKS {
+        ObjectId _id
+        ObjectId assignedTo
+        ObjectId leadId
+        ObjectId companyId
+        string status
+        date dueDate
+    }
+    NOTIFICATIONS {
+        ObjectId _id
+        ObjectId recipientId
+        string eventType
+        datetime createdAt
+    }
+```
+
+The diagram shows conceptual references inferred from the documented workflows. It is not a finalized Mongoose schema. Exact field names, cardinality, optionality, and delete/archive behaviour must be settled in the ERD and schema design. In particular, activity may be associated with a company or visitor identity as allowed by the brief.
+
+## 17. Deep-down request and data-flow walkthrough
+
+### 17.1 Workspace read request (example: company listing)
+
+1. A signed-in user opens the Companies page.
+2. React calls the companies list endpoint with search, filters, sort, and pagination parameters.
+3. Express authenticates the JWT.
+4. Authorization determines which company records the user's role and record scope permit.
+5. Validation checks query values and allowed sort/filter fields.
+6. The controller delegates to the company service.
+7. The service builds a scoped Mongoose query and applies server-side pagination.
+8. MongoDB returns the page of matching company records and the required count/metadata.
+9. The API returns a consistent JSON response.
+10. React renders the table, pagination, and empty/loading/error states.
+
+### 17.2 Write request (example: lead assignment)
+
+1. A Sales Manager submits a lead assignment from React.
+2. The protected API authenticates the manager and verifies the manager's authority over the target team/lead.
+3. Validation checks lead ID, assignee ID, and request fields.
+4. The lead service verifies referenced records and applies assignment rules.
+5. Mongoose persists the updated assignment.
+6. The notification service creates a notification for the assignee.
+7. Socket.IO sends the event to the authorized recipient.
+8. The assignee's workspace refreshes the lead/task view; notification history remains available through REST.
+
+The exact team-boundary policy and notification recipient rules are not specified and must be defined.
+
+### 17.3 Activity write and score consistency
+
+The activity and score form one business workflow. A duplicate event must not add points twice. The implementation must also handle a failure between activity persistence and score update. The project brief requires duplicate-event prevention but does not prescribe a transaction, event ID, or recovery design. Select either a transaction-compatible approach or a recoverable score-recomputation strategy based on the MongoDB deployment and document the choice.
+
+### 17.4 Real-time notification lifecycle
+
+1. A domain event occurs (for example, a new lead assignment).
+2. Backend determines the recipient according to the agreed policy.
+3. Notification is persisted in MongoDB.
+4. Socket.IO publishes a live event to the authenticated recipient.
+5. React updates the notification UI.
+6. On disconnect/reconnect, React fetches notification history through REST to recover events missed while offline.
+
+Socket.IO is a delivery channel, not the source of truth for notification history.
+
+### 17.5 Analytics lifecycle
+
+1. A user requests dashboard data.
+2. Authentication and authorization establish the user's reporting scope.
+3. Analytics service executes aggregation pipelines against the persisted domain collections.
+4. Aggregations compute requested metrics and chart series using approved metric definitions.
+5. API returns structured data.
+6. React renders charts and cards.
+7. After business records change, subsequent dashboard requests reflect the persisted updates.
+
+### 17.6 Explicitly out of scope for the baseline
+
+The source brief does not require a microservices architecture, Kafka/RabbitMQ, Redis, a separate API gateway, a third-party enrichment provider, commercial anonymous visitor identification, or mandatory AI/LLM runtime. AI account summaries, AI sales assistant, natural-language search, advanced intent scoring, and AI campaign generation are optional extensions only. Do not add these as baseline dependencies without a separate decision.
+
