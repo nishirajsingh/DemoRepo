@@ -1,0 +1,1 @@
+import React from 'react';import {ChartNoAxesCombined} from 'lucide-react';export default function Brand(){return <div className="brand"><span className="brand-mark"><ChartNoAxesCombined size={21}/></span><span>MarketPulse<small>SALES INTELLIGENCE</small></span></div>}
