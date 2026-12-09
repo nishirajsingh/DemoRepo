@@ -1,37 +1,42 @@
-# DemoRepo
+# MarketPulse
 
-A simple repository for demonstrating GitHub workflows, version control, and collaborative development.
+MERN B2B sales and marketing intelligence platform — initial implementation.
 
-## Overview
+## Local development
 
-**DemoRepo** is a starter/demo repository. Use it to experiment with Git and GitHub, practice making changes, and learn how to collaborate through branches and pull requests.
+Requires Node.js 20+ and MongoDB. Copy .env.example to .env at repository root, set a strong JWT_SECRET and ADMIN_PASSWORD, and start MongoDB.
 
-## Getting Started
+```bash
+cd backend
+npm install
+npm run seed
+npm run dev
+```
 
-1. Clone the repository:
+In separate terminals:
 
-   ```bash
-   git clone https://github.com/nishirajsingh/DemoRepo.git
-   ```
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
-2. Move into the project directory:
+```bash
+cd demo-website
+npm install
+npm run dev
+```
 
-   ```bash
-   cd DemoRepo
-   ```
+Workspace: http://localhost:5173. Demo: http://localhost:5174. API: http://localhost:4000. Sign in using the seeded admin credentials. Create a company and copy its MongoDB ID for demo tracking (available through the companies API).
 
-3. Explore the files and make your changes.
+## Documentation
 
-## Contributing
+- [Architecture](ARCHITECTURE.md)
+- [Implementation plan](IMPLEMENTATION.md)
+- [Provisional decisions and limitations](docs/DECISIONS.md)
 
-Contributions and documentation improvements are welcome.
+## Status
 
-1. Create a branch for your change.
-2. Make your updates.
-3. Commit your changes with a clear message.
-4. Push the branch to GitHub.
-5. Open a pull request describing what changed and why.
+Initial source implementation; not yet runtime-verified. Includes authentication, resource APIs, basic dashboard, demo activity tracking, intent scoring, tasks and notifications. Campaign membership/attribution, complete detail views, full analytics, security hardening, integration tests and deployment remain pending. Do not expose this development build publicly.
 
-## License
-
-No license is specified yet. All rights remain with the repository owner unless a license is added.
+Run the included scoring unit test with `cd backend && npm test`.
