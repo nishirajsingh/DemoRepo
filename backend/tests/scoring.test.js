@@ -1,0 +1,1 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {score,band} from '../services/scoring.js';test('score cap and bands',()=>{assert.equal(score(Array(10).fill({eventType:'Pricing Page Visit'})),100);assert.equal(score([{eventType:'Homepage Visit'}]),5);assert.deepEqual([39,40,69,70].map(band),['Low','Medium','Medium','High'])});

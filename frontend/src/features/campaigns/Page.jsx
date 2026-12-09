@@ -1,0 +1,1 @@
+import React from 'react';import Resource from '../../components/Resource';export default function Page({user}){return <Resource kind="campaigns" fields={[["name"],["description"],["industry"],["location"],["minimumIntent","number"],["startDate","date"],["endDate","date"],["status"]]} user={user}/>}

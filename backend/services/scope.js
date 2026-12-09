@@ -1,0 +1,2 @@
+import {Company} from '../models/index.js';
+export async function scope(user,kind){if(user.role!=='Sales Representative')return {};if(kind==='companies')return {assignedTo:user._id};if(['leads','tasks'].includes(kind))return {assignedTo:user._id};if(['contacts','activities'].includes(kind))return {companyId:{$in:await Company.find({assignedTo:user._id}).distinct('_id')}};if(kind==='notifications')return {recipientId:user._id};return {_id:null}}

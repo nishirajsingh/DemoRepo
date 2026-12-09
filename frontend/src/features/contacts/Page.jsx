@@ -1,0 +1,1 @@
+import React from 'react';import Resource from '../../components/Resource';export default function Page({user}){return <Resource kind="contacts" fields={[["firstName"],["lastName"],["email","email"],["phone"],["designation"],["companyId"]]} user={user}/>}
